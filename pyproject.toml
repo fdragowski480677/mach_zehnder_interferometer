@@ -1,0 +1,19 @@
+[tool.poetry]
+name = "${REPO_NAME}"
+version = "0.1.0"
+description = ""
+authors = []
+readme = "README.md"
+package-mode = false
+
+[tool.poetry.dependencies]
+python = "~3.11"
+numpy = "^1.26.4"
+matplotlib = "^3.10.1"
+xarray = "^2025.1.2"
+ipykernel = "^6.29.5"
+ruff = "^0.10.0"
+
+[build-system]
+requires = ["poetry-core"]
+build-backend = "poetry.core.masonry.api"

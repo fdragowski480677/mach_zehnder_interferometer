@@ -1,0 +1,6 @@
+[installer]
+re-resolve = false
+
+[virtualenvs]
+in-project = true
+create = true

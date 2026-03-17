@@ -1,0 +1,11 @@
+{
+    "jupyter.askForKernelRestart": false,
+    "jupyter.notebookFileRoot": "${workspaceRoot}",
+    "jupyter.runStartupCommands": [
+        "%load_ext autoreload",
+        "%autoreload 2",
+        "%gui qt5"
+    ],
+    "jupyter.interactiveWindow.codeLens.enable": false,
+    "jupyter.interactiveWindow.codeLens.enableGotoCell": false,
+}
