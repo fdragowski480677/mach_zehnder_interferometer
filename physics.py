@@ -52,40 +52,11 @@ def intensity_profile(x, epsilon_i, k0, alpha):
     return np.abs(epsilon_i)**2 * (0.5 + 0.5 * np.cos(2 * k0 * alpha * x))
 
 
-def electric_field_full(x, t, epsilon_i, k0, alpha, omega):
-    """
-    Full oscillating electric field (real part):
-    E(x,t) = Re[ εᵢ·cos(k₀ α x) · exp(i(k₀ x − ω t)) ]
-    Mostly for visualization; detectors see only the intensity.
-    """
-    envelope = electric_field_envelope(x, epsilon_i, k0, alpha)
-    return np.real(envelope * np.exp(1j * (k0 * x - omega * t)))
-
-
-def beam_field_a(x, epsilon_i, k0, alpha):
-    """
-    Individual beam a (positive transverse wavevector):
-    E_a(x) = εᵢ · cos(k₀ α x)
-    (real part of εᵢ·exp(i k₀ α x))
-    """
-    return epsilon_i * np.cos(k0 * alpha * x)
-
-
-def beam_field_b(x, epsilon_i, k0, alpha):
-    """
-    Individual beam b (negative transverse wavevector):
-    E_b(x) = εᵢ · cos(-k₀ α x) = εᵢ · cos(k₀ α x)
-    Same profile (symmetric), but physically propagates in the opposite transverse direction.
-    For visualization with a small phase offset δ to distinguish them.
-    """
-    return epsilon_i * np.cos(k0 * alpha * x)
-
-
 def superposition_field(x, epsilon_a, epsilon_b, k0, alpha):
     """
     Full complex superposition of two plane waves:
-    E(x) = εₐ·exp(i k₀ α x) + εᵦ·exp(-i k₀ α x)
-    Returns (complex amplitude, real part, |amplitude|²).
+    E(x) = eps_a*exp(i k0 alpha x) + eps_b*exp(-i k0 alpha x)
+    Returns (complex amplitude, real part, |amplitude|^2).
     """
     field_complex = epsilon_a * np.exp(1j * k0 * alpha * x) + \
                     epsilon_b * np.exp(-1j * k0 * alpha * x)
@@ -124,32 +95,70 @@ def beam_amplitudes(epsilon_0, theta_initial, theta_pol_a, theta_pol_b, theta_fi
 
 # ─── Fourier analysis ──────────────────────────────────────────
 
-def compute_fft(x, signal):
+def compute_fft(x, signal, remove_dc=False):
     """
     Compute the one-sided FFT of a 1-D signal sampled on uniform grid x.
+    If remove_dc=True, subtract the mean before transforming.
     Returns (frequencies, magnitudes).
     """
     n = len(x)
     dx = x[1] - x[0]
+    sig = signal - np.mean(signal) if remove_dc else signal
     freqs = rfftfreq(n, d=dx)
-    spectrum = rfft(signal)
+    spectrum = rfft(sig)
     magnitudes = 2.0 / n * np.abs(spectrum)
     return freqs, magnitudes
 
 
+def fringe_frequency(wavelength, alpha):
+    """
+    Theoretical spatial frequency of interference fringes.
+    f_fringe = 2*sin(alpha) / lambda
+    """
+    return 2 * np.sin(alpha) / wavelength
+
+
+def find_fringe_peaks(freqs, magnitudes, min_freq=1e3, prominence_ratio=0.1):
+    """
+    Detect local maxima in the FFT spectrum above a noise floor.
+    Returns (peak_frequencies, peak_magnitudes).
+    """
+    from scipy.signal import find_peaks
+    mask = freqs > min_freq
+    if not np.any(mask):
+        return np.array([]), np.array([])
+    start_idx = np.argmax(mask)
+    mags_trimmed = magnitudes[start_idx:]
+    prominence = prominence_ratio * np.max(mags_trimmed) if len(mags_trimmed) > 0 else 0
+    peaks, _ = find_peaks(mags_trimmed, prominence=max(prominence, 1e-10))
+    return freqs[start_idx + peaks], magnitudes[start_idx + peaks]
+
+
+# ─── time-dependent fields (oscilloscope) ──────────────────────
+
+def field_a_time(x, t, epsilon_a, k0, alpha, omega):
+    """Beam A: Re[eps_a * exp(i(k0*alpha*x - omega*t))]"""
+    return epsilon_a * np.cos(k0 * alpha * x - omega * t)
+
+
+def field_b_time(x, t, epsilon_b, k0, alpha, omega):
+    """Beam B: Re[eps_b * exp(i(-k0*alpha*x - omega*t))]"""
+    return epsilon_b * np.cos(-k0 * alpha * x - omega * t)
+
+
+def superposition_time(x, t, epsilon_a, epsilon_b, k0, alpha, omega):
+    """
+    Full time-dependent superposition of two plane waves.
+    Returns (E_total_real, intensity).
+    """
+    ea = epsilon_a * np.exp(1j * (k0 * alpha * x - omega * t))
+    eb = epsilon_b * np.exp(1j * (-k0 * alpha * x - omega * t))
+    total = ea + eb
+    return np.real(total), np.abs(total)**2
+
+
 # ─── convenience ────────────────────────────────────────────────
-
-def default_parameters():
-    """Sensible starting values for a HeNe-like setup."""
-    return {
-        'wavelength': 633e-9,   # m  (HeNe red)
-        'l': 0.10,              # m  arm length
-        'd': 0.05,              # m  beam separation
-        'epsilon_i': 1.0,       # arb. units
-        'x_range': 20e-6,       # m  half-width of observation window
-        'n_points': 2048,
-    }
-
 
 def build_x_axis(x_range, n_points):
     return np.linspace(-x_range, x_range, n_points)
+

@@ -1,11 +1,13 @@
 """
 Camera abstraction layer for the experimental model.
-Provides a pluggable interface: swap SimulatedCamera for RealCamera
-once the actual camera protocol is known.
+Provides: SimulatedCamera (testing) and BaslerCamera (real hardware via pypylon).
 """
 
 import numpy as np
 from abc import ABC, abstractmethod
+import logging
+
+logger = logging.getLogger(__name__)
 
 
 class CameraInterface(ABC):
@@ -23,6 +25,11 @@ class CameraInterface(ABC):
         The array represents pixel intensities along the horizontal
         axis of the sensor.
         """
+        ...
+
+    @abstractmethod
+    def get_raw_frame(self):
+        """Return a full 2-D frame (numpy array) for saving as bitmap."""
         ...
 
     @abstractmethod
@@ -65,6 +72,11 @@ class SimulatedCamera(CameraInterface):
         noise = np.random.normal(0, self.noise_level, self.n_pixels)
         return np.clip(signal + noise, 0, None)
 
+    def get_raw_frame(self):
+        """Simulated 2D frame — single row repeated."""
+        profile = self.get_frame()
+        return np.tile(profile, (64, 1))  # 64 rows for a thin strip
+
     def get_pixel_positions(self):
         if self._x is None:
             raise RuntimeError("Camera not connected.")
@@ -74,18 +86,162 @@ class SimulatedCamera(CameraInterface):
         self._connected = False
 
 
-# placeholder for the real camera — fill in once protocol is known
-class RealCamera(CameraInterface):
-    """TODO: implement once camera data format is defined."""
+class BaslerCamera(CameraInterface):
+    """
+    Basler GigE camera via pypylon.
+    Uses direct pypylon calls (not pyQOTCam) to avoid PyQt6 dependency.
+    """
+
+    def __init__(self, ip_address=None, pixel_size=3.45e-6,
+                 pixel_format='Mono12', exposure_us=5000):
+        """
+        Parameters
+        ----------
+        ip_address : str or None — camera IP (e.g. '172.29.1.51'). None = first available.
+        pixel_size : float — sensor pixel pitch in meters (default 3.45 µm for typical Basler)
+        pixel_format : str — 'Mono8', 'Mono12', 'Mono16'
+        exposure_us : int — exposure time in microseconds
+        """
+        self.ip_address = ip_address
+        self.pixel_size = pixel_size
+        self.pixel_format = pixel_format
+        self.exposure_us = exposure_us
+        self._camera = None
+        self._connected = False
+        self._width = 0
+        self._height = 0
+        self._x = None
 
     def connect(self):
-        raise NotImplementedError("RealCamera not implemented yet.")
+        try:
+            import pypylon.pylon as py
+        except ImportError:
+            raise ImportError(
+                "pypylon not installed. Install with: pip install pypylon\n"
+                "Or use SimulatedCamera for testing."
+            )
+
+        tlf = py.TlFactory.GetInstance()
+
+        if self.ip_address:
+            # connect by IP
+            dev_info = py.DeviceInfo()
+            dev_info.SetPropertyValue('IpAddress', self.ip_address)
+            self._camera = py.InstantCamera(tlf.CreateDevice(dev_info))
+        else:
+            # first available camera
+            devices = tlf.EnumerateDevices()
+            if not devices:
+                raise RuntimeError("No Basler cameras found.")
+            self._camera = py.InstantCamera(tlf.CreateDevice(devices[0]))
+
+        self._camera.Open()
+
+        # configure
+        try:
+            self._camera.ExposureAuto.SetValue('Off')
+        except Exception:
+            pass
+
+        # set exposure
+        for attr in ['ExposureTimeRaw', 'ExposureTimeAbs', 'ExposureTime']:
+            try:
+                getattr(self._camera, attr).SetValue(self.exposure_us)
+                break
+            except Exception:
+                continue
+
+        # set pixel format
+        try:
+            self._camera.PixelFormat.Value = self.pixel_format
+        except Exception:
+            logger.warning(f"Could not set pixel format to {self.pixel_format}")
+
+        # GigE optimizations
+        try:
+            self._camera.StreamGrabber.AutoPacketSize.SetValue(True)
+            self._camera.StreamGrabber.MaxNumBuffer.SetValue(20)
+        except Exception:
+            pass
+
+        # read dimensions
+        self._width = self._camera.Width.Value
+        self._height = self._camera.Height.Value
+
+        # compute x positions
+        half = self._width * self.pixel_size / 2
+        self._x = np.linspace(-half, half, self._width)
+
+        self._connected = True
+        logger.info(f"Basler camera connected: {self._width}x{self._height}, "
+                     f"pixel size = {self.pixel_size*1e6:.2f} um")
+
+    def get_raw_frame(self):
+        """Grab a single full 2D frame."""
+        if not self._connected:
+            raise RuntimeError("Camera not connected.")
+        import pypylon.pylon as py
+        result = self._camera.GrabOne(5000)  # 5s timeout
+        if result.GrabSucceeded():
+            return result.Array.copy()
+        else:
+            raise RuntimeError(f"Grab failed: {result.ErrorDescription}")
 
     def get_frame(self):
-        raise NotImplementedError
+        """Grab a frame and collapse to 1D by averaging rows."""
+        raw = self.get_raw_frame()
+        return np.mean(raw.astype(float), axis=0)
 
     def get_pixel_positions(self):
-        raise NotImplementedError
+        if self._x is None:
+            raise RuntimeError("Camera not connected.")
+        return self._x.copy()
+
+    def set_exposure(self, us):
+        """Set exposure time in microseconds."""
+        if not self._connected:
+            return
+        for attr in ['ExposureTimeRaw', 'ExposureTimeAbs', 'ExposureTime']:
+            try:
+                getattr(self._camera, attr).SetValue(int(us))
+                self.exposure_us = us
+                break
+            except Exception:
+                continue
+
+    def set_gain(self, value):
+        """Set camera gain."""
+        if not self._connected:
+            return
+        for attr in ['GainRaw', 'GainAbs', 'Gain']:
+            try:
+                getattr(self._camera, attr).SetValue(value)
+                break
+            except Exception:
+                continue
+
+    def set_roi(self, x, y, width, height):
+        """Set region of interest."""
+        if not self._connected:
+            return
+        try:
+            self._camera.OffsetX.SetValue(0)
+            self._camera.OffsetY.SetValue(0)
+            self._camera.Width.SetValue(width)
+            self._camera.Height.SetValue(height)
+            self._camera.OffsetX.SetValue(x)
+            self._camera.OffsetY.SetValue(y)
+            self._width = width
+            self._height = height
+            half = self._width * self.pixel_size / 2
+            self._x = np.linspace(-half, half, self._width)
+        except Exception as e:
+            logger.error(f"Failed to set ROI: {e}")
 
     def disconnect(self):
-        pass
+        if self._camera is not None:
+            try:
+                self._camera.Close()
+            except Exception:
+                pass
+        self._connected = False
