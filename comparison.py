@@ -101,14 +101,24 @@ class ComparisonWindow(QMainWindow):
         info_layout.addStretch()
         layout.addWidget(info, stretch=1)
 
+    @staticmethod
+    def _initial_guess(x, y, wavelength=633e-9):
+        """Start the fit from the FFT peak: the model oscillates quickly in alpha,
+        so a fixed starting alpha often lands in a wrong local minimum."""
+        f, m = compute_fft(x, y, remove_dc=True)
+        f_peak = f[np.argmax(m[1:]) + 1] if len(f) > 2 else 0.0
+        alpha0 = np.arcsin(np.clip(f_peak * wavelength / 2, 1e-6, 0.5))
+        eps0 = np.sqrt(max(np.ptp(y), 1e-12))
+        return [eps0, alpha0, float(np.min(y))]
+
     def _run_fit(self):
         x = self.x_exp
         y = self.intensity_exp
         try:
             popt, pcov = curve_fit(
                 _theory_model, x, y,
-                p0=[1.0, 0.01, 0.0],
-                bounds=([0, 1e-6, -1], [10, 0.5, 1]),
+                p0=self._initial_guess(x, y),
+                bounds=([0, 1e-6, -np.inf], [np.inf, 0.5, np.inf]),
                 maxfev=10000
             )
             self._fit_eps, self._fit_alpha, self._fit_offset = popt
