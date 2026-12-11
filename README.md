@@ -47,10 +47,19 @@ I(x) = |eps_i|^2 * (1/2 + 1/2 * cos(2*k0*alpha*x))
 
 Fringe spacing:  Dx = lambda / (2*sin(alpha))
 Small angle:     Dx ~ lambda / (2*alpha)
-Geometry:        alpha = 2*arctan(d / (2*l))
+Geometry:        alpha = arctan(d / (2*l))     (half of the crossing angle)
 ```
 
 Where: `k0 = 2*pi/lambda`, `l` = arm length, `d` = beam separation.
+
+Unequal amplitudes (different arm polarizers) give
+
+```
+I(x) = eps_a^2 + eps_b^2 + 2*eps_a*eps_b*cos(2*k0*alpha*x)
+V    = 2*eps_a*eps_b / (eps_a^2 + eps_b^2)        (fringe visibility)
+```
+
+(`physics.intensity_two_beams`, `physics.fringe_visibility`).
 
 Beam amplitudes depend on polarizer angles via Malus's law:
 ```
@@ -64,7 +73,8 @@ Requires Python 3 with a virtual environment. Tested on WSL (Kali Linux).
 
 ```bash
 source ~/venv/bin/activate
-pip install numpy scipy pyqtgraph PyQt5
+pip install -r requirements.txt        # numpy scipy pyqtgraph PyQt5
+pip install pytest                     # only for the tests
 ```
 
 ## Usage
@@ -80,6 +90,12 @@ python theoretical_model.py   # theory only
 python experimental_model.py  # experiment only
 ```
 
+## Tests
+
+```bash
+python -m pytest        # physics formulas + headless smoke tests of the windows
+```
+
 ## Project Structure
 
 | File | Description |
@@ -90,7 +106,9 @@ python experimental_model.py  # experiment only
 | `oscilloscope.py` | Time-animated wave viewer + MZ diagram |
 | `experimental_model.py` | Live camera + data collection |
 | `camera_interface.py` | Camera abstraction (simulated + real placeholder) |
-| `comparison.py` | Theory vs experiment fitting |
+| `comparison.py` | Theory vs experiment fitting (opened from the experimental window; start value of alpha from the FFT) |
+| `fringe_analysis.py` | Fringe detection, spacing, visibility and time-series statistics |
+| `tests/` | pytest suite |
 
 ## License
 

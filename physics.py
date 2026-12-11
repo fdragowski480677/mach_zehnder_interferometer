@@ -16,22 +16,25 @@ def wavevector(wavelength):
 
 def interference_angle(l, d):
     """
-    Half-angle between the two beams at the observation plane.
-    α = 2·(pi/2 - arctan(2l / d))
-    l — effective arm length (distance along beam path)
-    d — transverse beam separation at the splitter
-    For small l/d: α ≈ l/d
+    Half-angle α between each beam and the optical axis, so the two beams
+    cross at the angle 2α and the fringe period is λ / (2 sin α).
+
+    l — effective arm length (distance along the beam path)
+    d — transverse separation of the two beams at the distance l
+    Each beam is tilted by arctan(d / 2l) from the axis:
+        α = arctan(d / (2 l))        (small d/l: α ≈ d / (2 l))
     """
-    return 2 * (np.pi/2 - np.arctan(2 * l / d))
+    return np.arctan2(d, 2 * l)
 
 
 def fringe_spacing(wavelength, alpha):
     """
     Spatial period of the interference fringes.
     Δx = λ / (2·sin(α))  (exact)
-    For small α this reduces to λ / (2α).
+    For small α this reduces to λ / (2α). Parallel beams (α = 0) give inf.
     """
-    return wavelength / (2 * np.sin(alpha))
+    s = np.abs(np.sin(alpha))
+    return np.divide(wavelength, 2 * s, out=np.full(np.shape(s), np.inf), where=s > 0)
 
 
 # ─── field & intensity ──────────────────────────────────────────
@@ -50,6 +53,23 @@ def intensity_profile(x, epsilon_i, k0, alpha):
     I(x) = |εᵢ|² · (1/2 + 1/2 · cos(2 k₀ α x))
     """
     return np.abs(epsilon_i)**2 * (0.5 + 0.5 * np.cos(2 * k0 * alpha * x))
+
+
+def intensity_two_beams(x, epsilon_a, epsilon_b, k0, alpha):
+    """
+    Time-averaged intensity of two plane waves with unequal amplitudes:
+    I(x) = |ε_a|² + |ε_b|² + 2 Re(ε_a ε_b*) cos(2 k₀ α x)
+    (reduces to intensity_profile for ε_a = ε_b, with a factor 2).
+    """
+    cross = 2 * np.real(epsilon_a * np.conj(epsilon_b))
+    return np.abs(epsilon_a)**2 + np.abs(epsilon_b)**2 + cross * np.cos(2 * k0 * alpha * x)
+
+
+def fringe_visibility(epsilon_a, epsilon_b):
+    """V = (I_max - I_min) / (I_max + I_min) = 2|ε_a||ε_b| / (|ε_a|² + |ε_b|²)."""
+    ia, ib = np.abs(epsilon_a)**2, np.abs(epsilon_b)**2
+    tot = ia + ib
+    return 0.0 if tot == 0 else 2 * np.sqrt(ia * ib) / tot
 
 
 def superposition_field(x, epsilon_a, epsilon_b, k0, alpha):

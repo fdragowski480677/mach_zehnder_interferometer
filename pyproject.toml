@@ -1,19 +1,15 @@
-[tool.poetry]
-name = "${REPO_NAME}"
-version = "0.1.0"
-description = ""
-authors = []
+[project]
+name = "mach-zehnder-interferometer"
+version = "0.2.0"
+description = "Theory, live acquisition and fitting for a Mach-Zehnder interferometer (QOT Lab, CeNT UW)"
 readme = "README.md"
-package-mode = false
+requires-python = ">=3.10"
+dependencies = ["numpy", "scipy", "pyqtgraph", "PyQt5"]
 
-[tool.poetry.dependencies]
-python = "~3.11"
-numpy = "^1.26.4"
-matplotlib = "^3.10.1"
-xarray = "^2025.1.2"
-ipykernel = "^6.29.5"
-ruff = "^0.10.0"
+[project.optional-dependencies]
+camera = ["pypylon"]
+dev = ["pytest"]
 
-[build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
